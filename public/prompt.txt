@@ -1,0 +1,8 @@
+Using the attached photo of the customer as the exact facial reference, generate a clean 3x2 grid collage (6 panels in one image) showing this exact same person wearing 6 specific barbershop hairstyles. It is critical to preserve the customer's exact facial features, eyes, nose, mouth, skin tone, head shape, and identity 100% unchanged across all 6 panels—only change their hairstyle and beard as described below:
+Panel 1 (Top Left): Stitch Cornrows with Taper Fade and Sharp Line Up. Neat symmetrical stitch cornrow braids running straight back, razor-sharp geometric hairline, smooth clean taper fade on sides.
+Panel 2 (Top Center): Mid Skin Fade with Crisp Line Up and Full Beard. Short neatly trimmed textured hair on top, smooth mid skin fade on sides, sharp forehead line-up, neatly lined well-groomed full beard.
+Panel 3 (Top Right): Smooth Bald Head with Crisp Beard Line Up. Completely clean-shaven smooth bald head with zero hair on top, sharp well-defined full beard, subtle beard taper fade near ears.
+Panel 4 (Bottom Left): High Skin Fade Buzz Cut with Sharp Beard Line Up. Ultra-clean very short buzz cut on top, high skin fade blending smoothly high up the sides, razor-sharp hairline, neatly shaped full beard.
+Panel 5 (Bottom Center): Mid Fade Buzz Cut with Sharp Line Up. Classic clean uniform short buzz cut on top, sharp geometric hairline, clean mid skin fade on sides and back.
+Panel 6 (Bottom Right): Burst Fade with Natural Curls and Full Beard. Short defined natural curls on top, rounded burst fade curving cleanly around the ears and neck, sharp hairline, neatly lined full beard.
+Consistent studio lighting, plain neutral background, photorealistic barbershop photography, 8k resolution.

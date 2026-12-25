@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Test 53 · AI Hair Stylist</title>
+<style>
+:root{--bg:#0b0f14;--card:#131a22;--card2:#1a2330;--acc:#4f8cff;--acc2:#7c5cff;--txt:#e8eef6;--mut:#8fa3b8;--err:#ff6b6b;--ok:#3ddc97}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;background:linear-gradient(160deg,#0b0f14 0%,#0e1520 60%,#101a2b 100%);min-height:100vh;color:var(--txt);padding-bottom:40px}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 4px 18px}
+h1{font-size:1.25rem;font-weight:800;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lang{display:flex;border:1px solid #2a3646;border-radius:10px;overflow:hidden;font-size:.8rem;font-weight:700}
+.lang button{background:transparent;border:0;color:var(--mut);padding:7px 12px;cursor:pointer}
+.lang button.on{background:var(--acc);color:#fff}
+.card{background:var(--card);border:1px solid #1f2a38;border-radius:16px;padding:18px;margin-bottom:14px}
+label{display:block;font-size:.82rem;color:var(--mut);margin:12px 0 6px;font-weight:600}
+select,input[type=url],input[type=password],input[type=text]{width:100%;background:var(--card2);border:1px solid #2a3646;border-radius:10px;color:var(--txt);padding:11px 12px;font-size:.95rem;outline:none}
+select:focus,input:focus{border-color:var(--acc)}
+.drop{position:relative;border:2px dashed #2a3646;border-radius:14px;overflow:hidden;cursor:pointer;text-align:center;transition:border-color .2s}
+.drop:hover{border-color:var(--acc)}
+.drop .hint{padding:34px 16px;color:var(--mut);font-size:.92rem}
+.preview-wrap{position:relative;display:none}
+.preview-wrap img{width:100%;display:block;border-radius:12px}
+.oval{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.oval::before{content:'';width:62%;height:82%;border:2.5px dashed rgba(255,255,255,.75);border-radius:50% / 46%;box-shadow:0 0 0 9999px rgba(0,0,0,.28)}
+.btn{width:100%;padding:14px;border:0;border-radius:12px;font-size:1rem;font-weight:700;cursor:pointer;background:linear-gradient(90deg,var(--acc),var(--acc2));color:#fff;transition:opacity .2s;margin-top:14px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:transparent;border:1px solid #2a3646;color:var(--mut);font-weight:600}
+details{margin-top:4px}
+summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding:6px 0}
+.status{text-align:center;padding:18px;display:none}
+.spinner{width:42px;height:42px;border:4px solid #223046;border-top-color:var(--acc);border-radius:50%;margin:0 auto 12px;animation:sp 0.8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.status .msg{color:var(--mut);font-size:.9rem}
+.error{background:rgba(255,107,107,.08);border:1px solid rgba(255,107,107,.3);color:var(--err);border-radius:12px;padding:13px;font-size:.9rem;display:none;margin-bottom:14px;white-space:pre-line}
+.badge{display:inline-block;font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:20px;margin-bottom:10px}
+.badge.server{background:rgba(61,220,151,.12);color:var(--ok)}
+.badge.direct{background:rgba(79,140,255,.12);color:var(--acc)}
+.results{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:8px}
+.tile{background:var(--card2);border:1px solid #24324a;border-radius:14px;overflow:hidden;cursor:pointer;transition:transform .15s}
+.tile:active{transform:scale(.97)}
+.tile img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.tile .nm{padding:10px 11px;font-size:.78rem;font-weight:600;line-height:1.35;color:var(--txt)}
+.tile .sv{float:right;color:var(--acc);font-size:.72rem;font-weight:700;background:rgba(79,140,255,.12);border:0;border-radius:14px;padding:4px 9px;cursor:pointer}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.92);display:none;align-items:center;justify-content:center;flex-direction:column;z-index:50;padding:16px}
+.modal img{max-width:96%;max-height:78vh;border-radius:14px}
+.modal .cap{color:var(--txt);font-size:.9rem;margin:12px 0;text-align:center;font-weight:600}
+.modal .row{display:flex;gap:10px}
+.modal button{padding:10px 20px;border:0;border-radius:10px;font-weight:700;cursor:pointer}
+.modal .dl{background:var(--acc);color:#fff}
+.modal .cl{background:#2a3646;color:var(--txt)}
+.footer{color:#3d4f66;font-size:.72rem;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="appTitle">Test 53 · AI Hair Stylist</h1>
+    <div class="lang"><button id="btnEn" class="on">EN</button><button id="btnAm">አማ</button></div>
+  </header>
+
+  <div class="error" id="errBox"></div>
+
+  <div class="card">
+    <span class="badge" id="modeBadge"></span>
+    <div class="drop" id="drop">
+      <div class="hint" id="dropHint">📷 Tap to upload or take a photo</div>
+      <div class="preview-wrap" id="prevWrap"><img id="preview" alt="preview"><div class="oval"></div></div>
+    </div>
+    <input type="file" id="file" accept="image/*" hidden>
+
+    <label id="lblModel">AI Model</label>
+    <select id="model">
+      <option value="google/gemini-3.1-flash-image-preview">Gemini 3.1 Flash Image (default)</option>
+      <option value="google/gemini-2.5-flash-image-preview">Gemini 2.5 Flash Image</option>
+      <option value="black-forest-labs/flux.2-pro">FLUX.2 Pro</option>
+      <option value="openai/gpt-5-image-mini">GPT-5 Image Mini</option>
+    </select>
+
+    <button class="btn" id="go" disabled>✨ Generate 6 Hairstyles</button>
+
+    <details>
+      <summary id="lblSettings">⚙️ Settings</summary>
+      <label id="lblUrl">Backend URL</label>
+      <input type="url" id="burl" placeholder="http://localhost:5001">
+      <label id="lblKey">OpenRouter API Key (Direct Mode)</label>
+      <input type="password" id="okey" placeholder="sk-or-v1-...">
+      <button class="btn ghost" id="saveCfg" style="margin-top:10px">Save Settings</button>
+    </details>
+  </div>
+
+  <div class="status" id="status">
+    <div class="spinner"></div>
+    <div class="msg" id="statusMsg"></div>
+  </div>
+
+  <div class="results" id="grid" style="display:none"></div>
+  <div class="footer">Test 53 · AI Hair Stylist · Powered by OpenRouter</div>
+</div>
+
+<div class="modal" id="modal">
+  <img id="mImg" alt="">
+  <div class="cap" id="mCap"></div>
+  <div class="row"><button class="dl" id="mSave"></button><button class="cl" id="mClose"></button></div>
+</div>
+
+<script>
+'use strict';
+const PROMPT = "Using the attached photo of the customer as the exact facial reference, generate a clean 3x2 grid collage (6 panels in one image) showing this exact same person wearing 6 specific barbershop hairstyles. It is critical to preserve the customer's exact facial features, eyes, nose, mouth, skin tone, head shape, and identity 100% unchanged across all 6 panels\u2014only change their hairstyle and beard as described below:\nPanel 1 (Top Left): Stitch Cornrows with Taper Fade and Sharp Line Up. Neat symmetrical stitch cornrow braids running straight back, razor-sharp geometric hairline, smooth clean taper fade on sides.\nPanel 2 (Top Center): Mid Skin Fade with Crisp Line Up and Full Beard. Short neatly trimmed textured hair on top, smooth mid skin fade on sides, sharp forehead line-up, neatly lined well-groomed full beard.\nPanel 3 (Top Right): Smooth Bald Head with Crisp Beard Line Up. Completely clean-shaven smooth bald head with zero hair on top, sharp well-defined full beard, subtle beard taper fade near ears.\nPanel 4 (Bottom Left): High Skin Fade Buzz Cut with Sharp Beard Line Up. Ultra-clean very short buzz cut on top, high skin fade blending smoothly high up the sides, razor-sharp hairline, neatly shaped full beard.\nPanel 5 (Bottom Center): Mid Fade Buzz Cut with Sharp Line Up. Classic clean uniform short buzz cut on top, sharp geometric hairline, clean mid skin fade on sides and back.\nPanel 6 (Bottom Right): Burst Fade with Natural Curls and Full Beard. Short defined natural curls on top, rounded burst fade curving cleanly around the ears and neck, sharp hairline, neatly lined full beard.\nConsistent studio lighting, plain neutral background, photorealistic barbershop photography, 8k resolution.";
+
+const I18N = {
+  en: {
+    title: "Test 53 · AI Hair Stylist", drop: "📷 Tap to upload or take a photo",
+    model: "AI Model", go: "✨ Generate 6 Hairstyles", settings: "⚙️ Settings",
+    burl: "Backend URL", okey: "OpenRouter API Key (Direct Mode)", saveCfg: "Save Settings",
+    server: "🟢 Server Mode", direct: "🔵 Direct OpenRouter Mode",
+    spin: "Generating 6 hairstyles... ~20-40s", saved: "Saved successfully!",
+    needPhoto: "Please upload or take a photo first.",
+    needKey: "Direct Mode requires an OpenRouter API Key in Settings.",
+    offline: "You appear to be offline. Check your internet connection.",
+    e401: "Invalid or missing API key. Check your OpenRouter key in Settings.",
+    e402: "Insufficient credits on your OpenRouter account.",
+    e429: "Rate limit reached. Please wait a minute and try again.",
+    timeout: "Request timed out. Please try again.",
+    generic: "Generation failed. Please try again.",
+    noImage: "The AI did not return an image. Try another model or photo.",
+    close: "Close", download: "⬇ Save / Share",
+    styles: ["Stitch Cornrows + Taper Fade","Mid Skin Fade + Full Beard","Bald + Crisp Beard Line Up","High Skin Fade Buzz Cut","Mid Fade Buzz Cut","Burst Fade + Natural Curls"],
+    cfgSaved: "Settings saved."
+  },
+  am: {
+    title: "ቴስት 53 · AI የፀጉር ስታይሊስት", drop: "📷 ፎቶ ለማስገባት ወይም ለመውሰድ ይንኩ",
+    model: "AI ሞዴል", go: "✨ 6 የፀጉር ስታይሎችን አዘጋጅ", settings: "⚙️ ቅንብሮች",
+    burl: "የባክኤንድ URL", okey: "OpenRouter API ቁልፍ (ቀጥታ ሁነታ)", saveCfg: "ቅንብሮችን አስቀምጥ",
+    server: "🟢 የሰርቨር ሁነታ", direct: "🔵 ቀጥታ OpenRouter ሁነታ",
+    spin: "6 የፀጉር ስታይሎችን በማዘጋጀት ላይ... ~20-40ሰ", saved: "በተሳካ ሁኔታ ተቀምጧል!",
+    needPhoto: "እባክዎ መጀመሪያ ፎቶ ያስገቡ ወይም ይውሰዱ።",
+    needKey: "ቀጥታ ሁነታ በቅንብሮች ውስጥ OpenRouter API ቁልፍ ይፈልጋል።",
+    offline: "ከኢንተርኔት ተቆርሰዋል። በይነመረቡን ያረጋግጡ።",
+    e401: "API ቁልፍ ልክ አይደለም ወይም ጎድሏል። ቁልፍዎን በቅንብሮች ያረጋግጡ።",
+    e402: "በ OpenRouter መለያዎ ላይ በቂ ክሬዲት የለም።",
+    e429: "ገደብ ደርሷል። እባክዎ አንድ ደቂቃ ይጠብቁ እና እንደገና ይሞክሩ።",
+    timeout: "ጥያቄው ጊዜውን አልፏል። እባክዎ እንደገና ይሞክሩ።",
+    generic: "ማመንጨቱ አልተሳካም። እባክዎ እንደገና ይሞክሩ።",
+    noImage: "AI ምስል አልመለሰም። ሌላ ሞዴል ወይም ፎቶ ይሞክሩ።",
+    close: "ዝጋ", download: "⬇ አስቀምጥ / አጋራ",
+    styles: ["ስቲች ኮርንሮውስ + ታፐር ፌድ","ሚድ ስኪን ፌድ + ሙሉ ጎመን","ባልድ + ጠርዝ ያለው ጎመን","ሃይ ስኪን ፌድ ባዝ ከት","ሚድ ፌድ ባዝ ከት","በርስት ፌድ + ኩርሎች"],
+    cfgSaved: "ቅንብሮች ተቀምጠዋል።"
+  }
+};
+
+let lang = localStorage.getItem('t53lang') || 'en';
+let mode = 'direct';
+let photoData = null;
+let tiles = [];
+
+const $ = id => document.getElementById(id);
+const t = k => I18N[lang][k];
+
+function applyLang() {
+  $('btnEn').classList.toggle('on', lang === 'en');
+  $('btnAm').classList.toggle('on', lang === 'am');
+  $('appTitle').textContent = t('title');
+  $('dropHint').textContent = t('drop');
+  $('lblModel').textContent = t('model');
+  $('go').textContent = t('go');
+  $('lblSettings').textContent = t('settings');
+  $('lblUrl').textContent = t('burl');
+  $('lblKey').textContent = t('okey');
+  $('saveCfg').textContent = t('saveCfg');
+  $('mClose').textContent = t('close');
+  $('mSave').textContent = t('download');
+  updateBadge();
+  renderTiles();
+}
+
+function updateBadge() {
+  const b = $('modeBadge');
+  b.textContent = t(mode === 'server' ? 'server' : 'direct');
+  b.className = 'badge ' + mode;
+}
+
+function showErr(msg) { const e = $('errBox'); e.textContent = msg; e.style.display = 'block'; }
+function hideErr() { $('errBox').style.display = 'none'; }
+
+$('btnEn').onclick = () => { lang = 'en'; localStorage.setItem('t53lang', 'en'); applyLang(); };
+$('btnAm').onclick = () => { lang = 'am'; localStorage.setItem('t53lang', 'am'); applyLang(); };
+
+$('burl').value = localStorage.getItem('t53burl') || 'http://localhost:5001';
+$('okey').value = localStorage.getItem('t53okey') || '';
+$('saveCfg').onclick = () => {
+  localStorage.setItem('t53burl', $('burl').value.trim());
+  localStorage.setItem('t53okey', $('okey').value.trim());
+  alert(t('cfgSaved'));
+  detectMode();
+};
+
+$('drop').onclick = () => $('file').click();
+$('file').onchange = e => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; };
+
+function loadPhoto(file) {
+  const rd = new FileReader();
+  rd.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 1024;
+      const sc = Math.min(1, MAX / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * sc);
+      c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      photoData = c.toDataURL('image/jpeg', 0.85);
+      $('preview').src = photoData;
+      $('prevWrap').style.display = 'block';
+      $('dropHint').style.display = 'none';
+      $('go').disabled = false;
+      hideErr();
+    };
+    img.src = ev.target.result;
+  };
+  rd.readAsDataURL(file);
+}
+
+async function detectMode() {
+  const base = ($('burl').value || '').trim().replace(/\/+$/, '');
+  mode = 'direct';
+  try {
+    const ctl = new AbortController();
+    const tm = setTimeout(() => ctl.abort(), 2000);
+    const r = await fetch(base + '/api/health', { signal: ctl.signal });
+    clearTimeout(tm);
+    const j = await r.json();
+    if (j.status === 'ok') mode = 'server';
+  } catch (_) {}
+  updateBadge();
+}
+
+async function toDataUri(url) {
+  if (url.startsWith('data:')) return url;
+  try {
+    const b = await (await fetch(url)).blob();
+    return await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(b); });
+  } catch (_) { return null; }
+}
+
+function extractImage(data) {
+  const ch = data.choices || [];
+  for (const c of ch) {
+    const imgs = c.message && c.message.images;
+    if (imgs && imgs.length) {
+      const iu = imgs[0].image_url;
+      if (typeof iu === 'string') return iu;
+      if (iu && iu.url) return iu.url;
+    }
+    const ct = c.message && c.message.content;
+    if (typeof ct === 'string') {
+      const m = ct.match(/https?:\/\/[^\s"')\]]+/g) || [];
+      const hit = m.find(u => /\.(png|jpe?g|webp)/i.test(u) || u.includes('image'));
+      if (hit) return hit;
+    }
+  }
+  for (const d of data.data || []) {
+    if (d.b64_json) return 'data:image/jpeg;base64,' + d.b64_json;
+    if (d.url) return d.url;
+  }
+  return null;
+}
+
+function errFor(status, defKey) {
+  if (status === 401) return t('e401');
+  if (status === 402) return t('e402');
+  if (status === 429) return t('e429');
+  return t(defKey);
+}
+
+async function generate() {
+  hideErr();
+  if (!photoData) return showErr(t('needPhoto'));
+  const key = ($('okey').value || '').trim();
+  if (mode !== 'server' && !key) return showErr(t('needKey'));
+
+  $('go').disabled = true;
+  $('status').style.display = 'block';
+  $('statusMsg').textContent = t('spin');
+  $('grid').style.display = 'none';
+  tiles = [];
+
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), 90000);
+  try {
+    if (!navigator.onLine) throw { message: 'offline' };
+    let data;
+    if (mode === 'server') {
+      const r = await fetch($('burl').value.trim().replace(/\/+$/, '') + '/api/generate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: photoData, model: $('model').value }), signal: ctl.signal
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw { status: r.status, message: (j.error && j.error.message) || '' };
+      data = { choices: [{ message: { images: [{ image_url: j.image }] } }] };
+      if (!j.image) throw { message: 'noImage' };
+    } else {
+      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'HTTP-Referer': 'https://github.io', 'X-Title': 'Test 53' },
+        body: JSON.stringify({
+          model: $('model').value, modalities: ['image', 'text'],
+          messages: [{ role: 'user', content: [ { type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: photoData } } ] }]
+        }),
+        signal: ctl.signal
+      });
+      data = await r.json().catch(() => ({}));
+      if (!r.ok) throw { status: r.status, message: (data.error && data.error.message) || '' };
+    }
+
+    let img = extractImage(data);
+    if (!img) throw { message: 'noImage' };
+    if (!img.startsWith('data:')) {
+      const conv = await toDataUri(img);
+      if (!conv) throw { message: 'noImage' };
+      img = conv;
+    }
+    await splitGrid(img);
+  } catch (e) {
+    if (e.name === 'AbortError') showErr(t('timeout'));
+    else if (e.message === 'offline' || !navigator.onLine) showErr(t('offline'));
+    else if (e.message === 'noImage') showErr(t('noImage'));
+    else if (e.status) showErr(errFor(e.status, 'generic'));
+    else showErr(t('generic'));
+  } finally {
+    clearTimeout(tm);
+    $('status').style.display = 'none';
+    $('go').disabled = false;
+  }
+}
+$('go').onclick = generate;
+
+function splitGrid(dataUri) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const W = img.width, H = img.height;
+      tiles = [];
+      for (let i = 0; i < 6; i++) {
+        const c = document.createElement('canvas');
+        c.width = Math.floor(W / 3); c.height = Math.floor(H / 2);
+        c.getContext('2d').drawImage(img, (i % 3) * c.width, Math.floor(i / 3) * c.height, c.width, c.height, 0, 0, c.width, c.height);
+        tiles.push(c.toDataURL('image/jpeg', 0.9));
+      }
+      renderTiles();
+      $('grid').style.display = 'grid';
+      res();
+    };
+    img.onerror = () => rej({ message: 'noImage' });
+    img.src = dataUri;
+  });
+}
+
+function renderTiles() {
+  const g = $('grid');
+  if (!tiles.length) return;
+  g.innerHTML = '';
+  tiles.forEach((u, i) => {
+    const d = document.createElement('div');
+    d.className = 'tile';
+    d.innerHTML = '<img alt=""><div class="nm"><button class="sv">⬇</button><span></span></div>';
+    d.querySelector('img').src = u;
+    d.querySelector('span').textContent = (i + 1) + '. ' + t('styles')[i];
+    d.querySelector('img').onclick = () => openModal(i);
+    d.querySelector('.sv').onclick = ev => { ev.stopPropagation(); saveImage(u, 'test53-style-' + (i + 1)); };
+    g.appendChild(d);
+  });
+}
+
+let modalIdx = -1;
+function openModal(i) {
+  modalIdx = i;
+  $('mImg').src = tiles[i];
+  $('mCap').textContent = t('styles')[i];
+  $('modal').style.display = 'flex';
+}
+$('mClose').onclick = () => $('modal').style.display = 'none';
+$('mSave').onclick = () => saveImage(tiles[modalIdx], 'test53-style-' + (modalIdx + 1));
+
+async function saveImage(dataUrl, name) {
+  const P = (window.Capacitor && window.Capacitor.Plugins) || {};
+  if (P.Filesystem) {
+    try {
+      const w = await P.Filesystem.writeFile({ path: name + '.jpg', data: dataUrl.split(',')[1], directory: 'DOCUMENTS', recursive: true });
+      if (P.Share && w && w.uri) { try { await P.Share.share({ title: name, url: w.uri }); return; } catch (_) { return; } }
+      alert(t('saved'));
+      return;
+    } catch (_) {}
+  }
+  if (navigator.share) {
+    try {
+      const blob = await (await fetch(dataUrl)).blob();
+      const f = new File([blob], name + '.jpg', { type: 'image/jpeg' });
+      if (!navigator.canShare || navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = dataUrl; a.download = name + '.jpg';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+applyLang();
+detectMode();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "appId": "com.test53.aihairstylist",
+  "appName": "Test 53 AI Hair Stylist",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  }
+}

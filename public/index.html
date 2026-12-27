@@ -18,6 +18,7 @@ h1{font-size:1.25rem;font-weight:800;background:linear-gradient(90deg,var(--acc)
 label{display:block;font-size:.82rem;color:var(--mut);margin:12px 0 6px;font-weight:600}
 select,input[type=url],input[type=password],input[type=text]{width:100%;background:var(--card2);border:1px solid #2a3646;border-radius:10px;color:var(--txt);padding:11px 12px;font-size:.95rem;outline:none}
 select:focus,input:focus{border-color:var(--acc)}
+.note{color:var(--mut);font-size:.75rem;line-height:1.45;margin-top:6px}
 .drop{position:relative;border:2px dashed #2a3646;border-radius:14px;overflow:hidden;cursor:pointer;text-align:center;transition:border-color .2s}
 .drop:hover{border-color:var(--acc)}
 .drop .hint{padding:34px 16px;color:var(--mut);font-size:.92rem}
@@ -73,10 +74,9 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
 
     <label id="lblModel">AI Model</label>
     <select id="model">
-      <option value="google/gemini-3.1-flash-image-preview">Gemini 3.1 Flash Image (default)</option>
-      <option value="google/gemini-2.5-flash-image-preview">Gemini 2.5 Flash Image</option>
-      <option value="black-forest-labs/flux.2-pro">FLUX.2 Pro</option>
-      <option value="openai/gpt-5-image-mini">GPT-5 Image Mini</option>
+      <option value="Qwen/Qwen-Image-Edit">Qwen Image Edit — Face Preserving</option>
+      <option value="black-forest-labs/FLUX.1-Kontext-dev">FLUX.1 Kontext Dev</option>
+      <option value="black-forest-labs/FLUX.1-dev">FLUX.1 Dev — Text-to-Image</option>
     </select>
 
     <button class="btn" id="go" disabled>✨ Generate 6 Hairstyles</button>
@@ -85,8 +85,9 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
       <summary id="lblSettings">⚙️ Settings</summary>
       <label id="lblUrl">Backend URL</label>
       <input type="url" id="burl" placeholder="http://localhost:5001">
-      <label id="lblKey">OpenRouter API Key (Direct Mode)</label>
-      <input type="password" id="okey" placeholder="sk-or-v1-...">
+      <label id="lblKey">Hugging Face Token (hf_...)</label>
+      <input type="password" id="hfkey" placeholder="hf_...">
+      <p class="note" id="hfNote"></p>
       <button class="btn ghost" id="saveCfg" style="margin-top:10px">Save Settings</button>
     </details>
   </div>
@@ -97,7 +98,7 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
   </div>
 
   <div class="results" id="grid" style="display:none"></div>
-  <div class="footer">Test 53 · AI Hair Stylist · Powered by OpenRouter</div>
+  <div class="footer">Test 53 · AI Hair Stylist · Powered by Hugging Face Inference Providers</div>
 </div>
 
 <div class="modal" id="modal">
@@ -109,23 +110,30 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
 <script>
 'use strict';
 const PROMPT = "Using the attached photo of the customer as the exact facial reference, generate a clean 3x2 grid collage (6 panels in one image) showing this exact same person wearing 6 specific barbershop hairstyles. It is critical to preserve the customer's exact facial features, eyes, nose, mouth, skin tone, head shape, and identity 100% unchanged across all 6 panels\u2014only change their hairstyle and beard as described below:\nPanel 1 (Top Left): Stitch Cornrows with Taper Fade and Sharp Line Up. Neat symmetrical stitch cornrow braids running straight back, razor-sharp geometric hairline, smooth clean taper fade on sides.\nPanel 2 (Top Center): Mid Skin Fade with Crisp Line Up and Full Beard. Short neatly trimmed textured hair on top, smooth mid skin fade on sides, sharp forehead line-up, neatly lined well-groomed full beard.\nPanel 3 (Top Right): Smooth Bald Head with Crisp Beard Line Up. Completely clean-shaven smooth bald head with zero hair on top, sharp well-defined full beard, subtle beard taper fade near ears.\nPanel 4 (Bottom Left): High Skin Fade Buzz Cut with Sharp Beard Line Up. Ultra-clean very short buzz cut on top, high skin fade blending smoothly high up the sides, razor-sharp hairline, neatly shaped full beard.\nPanel 5 (Bottom Center): Mid Fade Buzz Cut with Sharp Line Up. Classic clean uniform short buzz cut on top, sharp geometric hairline, clean mid skin fade on sides and back.\nPanel 6 (Bottom Right): Burst Fade with Natural Curls and Full Beard. Short defined natural curls on top, rounded burst fade curving cleanly around the ears and neck, sharp hairline, neatly lined full beard.\nConsistent studio lighting, plain neutral background, photorealistic barbershop photography, 8k resolution.";
+const T2I_MODEL = 'black-forest-labs/FLUX.1-dev';
+const HF_PRIMARY = 'https://router.huggingface.co/hf-inference/models/';
+const HF_FALLBACK = 'https://router.huggingface.co/fal-ai/';
 
 const I18N = {
   en: {
     title: "Test 53 · AI Hair Stylist", drop: "📷 Tap to upload or take a photo",
     model: "AI Model", go: "✨ Generate 6 Hairstyles", settings: "⚙️ Settings",
-    burl: "Backend URL", okey: "OpenRouter API Key (Direct Mode)", saveCfg: "Save Settings",
-    server: "🟢 Server Mode", direct: "🔵 Direct OpenRouter Mode",
+    burl: "Backend URL", okey: "Hugging Face Token (hf_...)", saveCfg: "Save Settings",
+    server: "🟢 Server Mode", direct: "🔵 Direct HF Mode",
+    hfNote: "Note: in your Hugging Face account settings, enable the \"Make calls to Inference Providers\" permission, and accept the FLUX license on the model page.",
     spin: "Generating 6 hairstyles... ~20-40s", saved: "Saved successfully!",
-    needPhoto: "Please upload or take a photo first.",
-    needKey: "Direct Mode requires an OpenRouter API Key in Settings.",
+    needPhoto: "Please upload or take a photo first (not required for FLUX.1 Dev text-to-image).",
+    needKey: "Direct Mode requires a Hugging Face token (hf_...) in Settings.",
     offline: "You appear to be offline. Check your internet connection.",
-    e401: "Invalid or missing API key. Check your OpenRouter key in Settings.",
-    e402: "Insufficient credits on your OpenRouter account.",
+    e401: "Invalid or missing Hugging Face token (hf_...).",
+    e402: "Insufficient inference credits on your Hugging Face account.",
+    e403: "Permission denied. Enable \"Make calls to Inference Providers\" in your HF account settings and accept the model license.",
     e429: "Rate limit reached. Please wait a minute and try again.",
+    e503: "The model is loading on the provider. Wait a minute and try again.",
     timeout: "Request timed out. Please try again.",
     generic: "Generation failed. Please try again.",
     noImage: "The AI did not return an image. Try another model or photo.",
+    cors: "Direct Mode was blocked by CORS. Start the local Termux server (cd ~/test-53 && cargo run) and use Server Mode.",
     close: "Close", download: "⬇ Save / Share",
     styles: ["Stitch Cornrows + Taper Fade","Mid Skin Fade + Full Beard","Bald + Crisp Beard Line Up","High Skin Fade Buzz Cut","Mid Fade Buzz Cut","Burst Fade + Natural Curls"],
     cfgSaved: "Settings saved."
@@ -133,18 +141,22 @@ const I18N = {
   am: {
     title: "ቴስት 53 · AI የፀጉር ስታይሊስት", drop: "📷 ፎቶ ለማስገባት ወይም ለመውሰድ ይንኩ",
     model: "AI ሞዴል", go: "✨ 6 የፀጉር ስታይሎችን አዘጋጅ", settings: "⚙️ ቅንብሮች",
-    burl: "የባክኤንድ URL", okey: "OpenRouter API ቁልፍ (ቀጥታ ሁነታ)", saveCfg: "ቅንብሮችን አስቀምጥ",
-    server: "🟢 የሰርቨር ሁነታ", direct: "🔵 ቀጥታ OpenRouter ሁነታ",
+    burl: "የባክኤንድ URL", okey: "Hugging Face ቶከን (hf_...)", saveCfg: "ቅንብሮችን አስቀምጥ",
+    server: "🟢 የሰርቨር ሁነታ", direct: "🔵 ቀጥታ HF ሁነታ",
+    hfNote: "ማስታወሻ፡ በHugging Face መለያ ቅንብሮች ውስጥ \"Make calls to Inference Providers\" ፈቃድን ያንብሩ፤ እንዲሁም በሞዴል ገጽ ላይ የFLUX ፈቃድን ይቀበሉ።",
     spin: "6 የፀጉር ስታይሎችን በማዘጋጀት ላይ... ~20-40ሰ", saved: "በተሳካ ሁኔታ ተቀምጧል!",
-    needPhoto: "እባክዎ መጀመሪያ ፎቶ ያስገቡ ወይም ይውሰዱ።",
-    needKey: "ቀጥታ ሁነታ በቅንብሮች ውስጥ OpenRouter API ቁልፍ ይፈልጋል።",
+    needPhoto: "እባክዎ መጀመሪያ ፎቶ ያስገቡ ወይም ይውሰዱ (ለ FLUX.1 Dev ጽሑፍ-ወደ-ምስል አያስፈልግም)።",
+    needKey: "ቀጥታ ሁነታ በቅንብሮች ውስጥ Hugging Face ቶከን (hf_...) ይፈልጋል።",
     offline: "ከኢንተርኔት ተቆርሰዋል። በይነመረቡን ያረጋግጡ።",
-    e401: "API ቁልፍ ልክ አይደለም ወይም ጎድሏል። ቁልፍዎን በቅንብሮች ያረጋግጡ።",
-    e402: "በ OpenRouter መለያዎ ላይ በቂ ክሬዲት የለም።",
+    e401: "Hugging Face ቶከን (hf_...) ልክ አይደለም ወይም ጎድሏል።",
+    e402: "በHugging Face መለያዎ ላይ በቂ የመሳቢያ ክሬዲት የለም።",
+    e403: "ፈቃድ ተከልክሏል። በHF መለያ ቅንብሮች ውስጥ \"Make calls to Inference Providers\" ያንብሩ እና የሞዴል ፈቃድን ይቀበሉ።",
     e429: "ገደብ ደርሷል። እባክዎ አንድ ደቂቃ ይጠብቁ እና እንደገና ይሞክሩ።",
+    e503: "ሞዴሉ በአቅራቢው ላይ በመጫን ላይ ነው። አንድ ደቂቃ ይጠብቁ እና እንደገና ይሞክሩ።",
     timeout: "ጥያቄው ጊዜውን አልፏል። እባክዎ እንደገና ይሞክሩ።",
     generic: "ማመንጨቱ አልተሳካም። እባክዎ እንደገና ይሞክሩ።",
     noImage: "AI ምስል አልመለሰም። ሌላ ሞዴል ወይም ፎቶ ይሞክሩ።",
+    cors: "ቀጥታ ሁነታ በCORS ታግዷል። የከባቢውን የTermux ሰርቨር (cd ~/test-53 && cargo run) ያስጀምሩ እና የሰርቨር ሁነታን ይጠቀሙ።",
     close: "ዝጋ", download: "⬇ አስቀምጥ / አጋራ",
     styles: ["ስቲች ኮርንሮውስ + ታፐር ፌድ","ሚድ ስኪን ፌድ + ሙሉ ጎመን","ባልድ + ጠርዝ ያለው ጎመን","ሃይ ስኪን ፌድ ባዝ ከት","ሚድ ፌድ ባዝ ከት","በርስት ፌድ + ኩርሎች"],
     cfgSaved: "ቅንብሮች ተቀምጠዋል።"
@@ -169,6 +181,7 @@ function applyLang() {
   $('lblSettings').textContent = t('settings');
   $('lblUrl').textContent = t('burl');
   $('lblKey').textContent = t('okey');
+  $('hfNote').textContent = t('hfNote');
   $('saveCfg').textContent = t('saveCfg');
   $('mClose').textContent = t('close');
   $('mSave').textContent = t('download');
@@ -189,16 +202,21 @@ $('btnEn').onclick = () => { lang = 'en'; localStorage.setItem('t53lang', 'en');
 $('btnAm').onclick = () => { lang = 'am'; localStorage.setItem('t53lang', 'am'); applyLang(); };
 
 $('burl').value = localStorage.getItem('t53burl') || 'http://localhost:5001';
-$('okey').value = localStorage.getItem('t53okey') || '';
+$('hfkey').value = localStorage.getItem('t53hftoken') || '';
 $('saveCfg').onclick = () => {
   localStorage.setItem('t53burl', $('burl').value.trim());
-  localStorage.setItem('t53okey', $('okey').value.trim());
+  localStorage.setItem('t53hftoken', $('hfkey').value.trim());
   alert(t('cfgSaved'));
   detectMode();
 };
 
 $('drop').onclick = () => $('file').click();
 $('file').onchange = e => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; };
+
+function updateGoState() {
+  $('go').disabled = !(photoData || $('model').value === T2I_MODEL);
+}
+$('model').onchange = updateGoState;
 
 function loadPhoto(file) {
   const rd = new FileReader();
@@ -215,7 +233,7 @@ function loadPhoto(file) {
       $('preview').src = photoData;
       $('prevWrap').style.display = 'block';
       $('dropHint').style.display = 'none';
-      $('go').disabled = false;
+      updateGoState();
       hideErr();
     };
     img.src = ev.target.result;
@@ -237,48 +255,87 @@ async function detectMode() {
   updateBadge();
 }
 
+function blobToData(b) { return new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(b); }); }
+
 async function toDataUri(url) {
-  if (url.startsWith('data:')) return url;
   try {
     const b = await (await fetch(url)).blob();
-    return await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(b); });
+    return await blobToData(b);
   } catch (_) { return null; }
 }
 
-function extractImage(data) {
-  const ch = data.choices || [];
-  for (const c of ch) {
-    const imgs = c.message && c.message.images;
-    if (imgs && imgs.length) {
-      const iu = imgs[0].image_url;
-      if (typeof iu === 'string') return iu;
-      if (iu && iu.url) return iu.url;
-    }
-    const ct = c.message && c.message.content;
-    if (typeof ct === 'string') {
-      const m = ct.match(/https?:\/\/[^\s"')\]]+/g) || [];
-      const hit = m.find(u => /\.(png|jpe?g|webp)/i.test(u) || u.includes('image'));
-      if (hit) return hit;
+async function parseHF(r) {
+  const ct = r.headers.get('content-type') || '';
+  if (ct.startsWith('image/')) return await blobToData(await r.blob());
+  const j = await r.json().catch(() => null);
+  if (!j) throw { message: 'noImage' };
+  let img = null;
+  const arr = j.images || j.data || [];
+  for (const it of arr) {
+    if (typeof it === 'string') { img = it; break; }
+    if (it && typeof it === 'object') {
+      img = it.url || it.b64_json || it.base64 || it.image_base64 || (typeof it.image === 'string' ? it.image : null);
+      if (img) break;
     }
   }
-  for (const d of data.data || []) {
-    if (d.b64_json) return 'data:image/jpeg;base64,' + d.b64_json;
-    if (d.url) return d.url;
+  if (!img && j.image) img = typeof j.image === 'string' ? j.image : (j.image.url || j.image.image_base64);
+  if (!img) img = j.b64_json || j.base64 || j.image_base64 || (typeof j.url === 'string' ? j.url : null);
+  if (!img) throw { message: 'noImage' };
+  if (img.startsWith('data:')) return img;
+  if (img.startsWith('http')) {
+    const conv = await toDataUri(img);
+    if (!conv) throw { message: 'cors' };
+    return conv;
   }
-  return null;
+  return 'data:image/jpeg;base64,' + img;
 }
 
 function errFor(status, defKey) {
   if (status === 401) return t('e401');
   if (status === 402) return t('e402');
+  if (status === 403) return t('e403');
   if (status === 429) return t('e429');
+  if (status === 503) return t('e503');
   return t(defKey);
+}
+
+async function directHF(model, key, signal) {
+  const t2i = model === T2I_MODEL;
+  const headers = { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'x-wait-for-model': 'true' };
+  const mkBody = primary => primary
+    ? (t2i ? { inputs: PROMPT } : { inputs: photoData.slice(photoData.indexOf(',') + 1), parameters: { prompt: PROMPT } })
+    : (t2i ? { prompt: PROMPT } : { prompt: PROMPT, image_url: photoData });
+
+  async function attempt(url, primary) {
+    let r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(mkBody(primary)), signal });
+    if (r.status === 503) {
+      await new Promise(rs => setTimeout(rs, 5000));
+      r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(mkBody(primary)), signal });
+    }
+    return r;
+  }
+
+  let r = await attempt(HF_PRIMARY + model, true);
+  if ([400, 404, 422].includes(r.status)) {
+    r = await attempt(HF_FALLBACK + model, false);
+  }
+  if (!r.ok) {
+    let msg = '';
+    try {
+      const j = await r.json();
+      msg = (j.error && (j.error.message || String(j.error))) || JSON.stringify(j).slice(0, 200);
+    } catch (_) {}
+    throw { status: r.status, message: msg };
+  }
+  return await parseHF(r);
 }
 
 async function generate() {
   hideErr();
-  if (!photoData) return showErr(t('needPhoto'));
-  const key = ($('okey').value || '').trim();
+  const model = $('model').value;
+  const t2i = model === T2I_MODEL;
+  if (!photoData && !t2i) return showErr(t('needPhoto'));
+  const key = ($('hfkey').value || '').trim();
   if (mode !== 'server' && !key) return showErr(t('needKey'));
 
   $('go').disabled = true;
@@ -291,48 +348,31 @@ async function generate() {
   const tm = setTimeout(() => ctl.abort(), 90000);
   try {
     if (!navigator.onLine) throw { message: 'offline' };
-    let data;
+    let imgUri;
     if (mode === 'server') {
       const r = await fetch($('burl').value.trim().replace(/\/+$/, '') + '/api/generate', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: photoData, model: $('model').value }), signal: ctl.signal
+        body: JSON.stringify({ image: photoData, model }), signal: ctl.signal
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw { status: r.status, message: (j.error && j.error.message) || '' };
-      data = { choices: [{ message: { images: [{ image_url: j.image }] } }] };
       if (!j.image) throw { message: 'noImage' };
+      imgUri = j.image;
     } else {
-      const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key, 'HTTP-Referer': 'https://github.io', 'X-Title': 'Test 53' },
-        body: JSON.stringify({
-          model: $('model').value, modalities: ['image', 'text'],
-          messages: [{ role: 'user', content: [ { type: 'text', text: PROMPT }, { type: 'image_url', image_url: { url: photoData } } ] }]
-        }),
-        signal: ctl.signal
-      });
-      data = await r.json().catch(() => ({}));
-      if (!r.ok) throw { status: r.status, message: (data.error && data.error.message) || '' };
+      imgUri = await directHF(model, key, ctl.signal);
     }
-
-    let img = extractImage(data);
-    if (!img) throw { message: 'noImage' };
-    if (!img.startsWith('data:')) {
-      const conv = await toDataUri(img);
-      if (!conv) throw { message: 'noImage' };
-      img = conv;
-    }
-    await splitGrid(img);
+    await splitGrid(imgUri);
   } catch (e) {
     if (e.name === 'AbortError') showErr(t('timeout'));
     else if (e.message === 'offline' || !navigator.onLine) showErr(t('offline'));
     else if (e.message === 'noImage') showErr(t('noImage'));
+    else if (e.message === 'cors') showErr(t('cors'));
     else if (e.status) showErr(errFor(e.status, 'generic'));
     else showErr(t('generic'));
   } finally {
     clearTimeout(tm);
     $('status').style.display = 'none';
-    $('go').disabled = false;
+    updateGoState();
   }
 }
 $('go').onclick = generate;

@@ -11,8 +11,8 @@ use std::time::Duration;
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 
-const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_IMAGES_URL: &str = "https://openrouter.ai/api/v1/images";
+const HF_PRIMARY: &str = "https://router.huggingface.co/hf-inference/models/";
+const HF_FALLBACK: &str = "https://router.huggingface.co/fal-ai/";
 const PROMPT: &str = include_str!("../public/prompt.txt");
 
 #[tokio::main]
@@ -33,65 +33,73 @@ async fn health() -> impl IntoResponse {
     Json(json!({"status": "ok", "service": "test-53"}))
 }
 
-fn api_key() -> Result<String, StatusCode> {
-    std::env::var("OPENROUTER_API_KEY")
+fn is_t2i(model: &str) -> bool {
+    model == "black-forest-labs/FLUX.1-dev"
+}
+
+fn hf_token() -> Result<String, StatusCode> {
+    std::env::var("HF_TOKEN")
         .ok()
-        .filter(|k| !k.trim().is_empty())
+        .filter(|t| !t.trim().is_empty())
         .ok_or(StatusCode::UNAUTHORIZED)
 }
 
-fn auth_headers(key: &str) -> HeaderMap {
+fn hf_headers(token: &str) -> HeaderMap {
     let mut h = HeaderMap::new();
-    let _ = h.insert("Authorization", format!("Bearer {key}").parse().unwrap());
-    let _ = h.insert("HTTP-Referer", "http://localhost:5001".parse().unwrap());
-    let _ = h.insert("X-Title", "Test 53".parse().unwrap());
+    let _ = h.insert("Authorization", format!("Bearer {token}").parse().unwrap());
+    let _ = h.insert("x-wait-for-model", "true".parse().unwrap());
     h
 }
 
-fn is_image_url(u: &str) -> bool {
-    u.contains(".png") || u.contains(".jpg") || u.contains(".jpeg")
-        || u.contains(".webp") || u.contains("image")
+fn strip_data_prefix(uri: &str) -> &str {
+    if uri.starts_with("data:") {
+        if let Some(pos) = uri.find(',') {
+            return &uri[pos + 1..];
+        }
+    }
+    uri
 }
 
-fn extract_image(data: &Value) -> Option<String> {
-    if let Some(choices) = data.get("choices").and_then(|c| c.as_array()) {
-        for choice in choices {
-            if let Some(msg) = choice.get("message") {
-                if let Some(arr) = msg.get("images").and_then(|i| i.as_array()) {
-                    for img in arr {
-                        if let Some(u) = img.get("image_url").and_then(|u| u.as_str()) {
-                            return Some(u.to_string());
-                        }
-                    }
+fn truncate(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+fn json_image(data: &Value) -> Option<String> {
+    if let Some(u) = data.pointer("/images/0/url").and_then(|v| v.as_str()) {
+        return Some(u.to_string());
+    }
+    if let Some(arr) = data.get("images").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(u) = item.as_str() {
+                return Some(u.to_string());
+            }
+            for k in ["b64_json", "base64", "image_base64"] {
+                if let Some(b) = item.get(k).and_then(|v| v.as_str()) {
+                    return Some(format!("data:image/jpeg;base64,{b}"));
                 }
-                if let Some(content) = msg.get("content").and_then(|c| c.as_str()) {
-                    for part in content.split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '(' || c == ')') {
-                        if part.starts_with("http") && is_image_url(part) {
-                            return Some(part.to_string());
-                        }
-                    }
-                }
+            }
+            if let Some(u) = item.get("url").and_then(|v| v.as_str()) {
+                return Some(u.to_string());
             }
         }
     }
-    if let Some(arr) = data.get("data").and_then(|d| d.as_array()) {
-        for item in arr {
-            if let Some(b) = item.get("b64_json").and_then(|b| b.as_str()) {
-                return Some(format!("data:image/jpeg;base64,{b}"));
-            }
-            if let Some(u) = item.get("url").and_then(|u| u.as_str()).filter(|u| u.starts_with("http")) {
-                return Some(u.to_string());
-            }
+    if let Some(img) = data.get("image") {
+        if let Some(u) = img.as_str() {
+            return Some(u.to_string());
+        }
+        if let Some(u) = img.get("url").and_then(|v| v.as_str()) {
+            return Some(u.to_string());
+        }
+    }
+    for k in ["b64_json", "base64", "image_base64", "url"] {
+        if let Some(v) = data.get(k).and_then(|v| v.as_str()) {
+            return Some(v.to_string());
         }
     }
     None
 }
 
-async fn to_data_uri(client: &reqwest::Client, url_or_data: String) -> String {
-    if url_or_data.starts_with("data:") {
-        return url_or_data;
-    }
-    let url = url_or_data.trim().trim_end_matches('"').trim_end_matches(')');
+async fn url_to_data_uri(client: &reqwest::Client, url: &str) -> String {
     if let Ok(resp) = client.get(url).timeout(Duration::from_secs(90)).send().await {
         if let Ok(bytes) = resp.bytes().await {
             let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
@@ -101,30 +109,76 @@ async fn to_data_uri(client: &reqwest::Client, url_or_data: String) -> String {
     String::new()
 }
 
-async fn post_json(
+async fn hf_attempt(
     client: &reqwest::Client,
     url: &str,
-    key: &str,
-    body: Value,
-) -> Result<Value, String> {
-    let resp = client
+    token: &str,
+    body: &Value,
+) -> (u16, Result<String, String>) {
+    let resp = match client
         .post(url)
-        .headers(auth_headers(key))
+        .headers(hf_headers(token))
         .timeout(Duration::from_secs(90))
-        .json(&body)
+        .json(body)
         .send()
         .await
-        .map_err(|e| e.to_string())?;
-    let status = resp.status();
-    let data: Value = resp.json().await.map_err(|e| e.to_string())?;
-    if !status.is_success() {
-        return Err(format!(
-            "status {}: {}",
-            status.as_u16(),
-            data.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()).unwrap_or("upstream error")
-        ));
+    {
+        Ok(r) => r,
+        Err(e) => return (0, Err(e.to_string())),
+    };
+    let status = resp.status().as_u16();
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    if !resp.status().is_success() {
+        let msg = resp.text().await.unwrap_or_default();
+        return (status, Err(truncate(&msg, 300)));
     }
-    Ok(data)
+    if ct.starts_with("image/") {
+        let bytes = match resp.bytes().await {
+            Ok(b) => b,
+            Err(e) => return (status, Err(e.to_string())),
+        };
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        return (status, Ok(format!("data:image/jpeg;base64,{b64}")));
+    }
+    match resp.json::<Value>().await {
+        Ok(data) => match json_image(&data) {
+            Some(img) => {
+                if img.starts_with("data:") {
+                    (status, Ok(img))
+                } else if img.starts_with("http") {
+                    let uri = url_to_data_uri(client, &img).await;
+                    if uri.is_empty() {
+                        (status, Err(format!("could not fetch image url: {img}")))
+                    } else {
+                        (status, Ok(uri))
+                    }
+                } else {
+                    (status, Ok(format!("data:image/jpeg;base64,{img}")))
+                }
+            }
+            None => (status, Err("no image in provider response".to_string())),
+        },
+        Err(e) => (status, Err(e.to_string())),
+    }
+}
+
+async fn hf_call(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    body: &Value,
+) -> (u16, Result<String, String>) {
+    let (status, res) = hf_attempt(client, url, token, body).await;
+    if status == 503 {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        return hf_attempt(client, url, token, body).await;
+    }
+    (status, res)
 }
 
 fn err_json(code: u16, msg: &str) -> (StatusCode, Json<Value>) {
@@ -135,56 +189,47 @@ fn err_json(code: u16, msg: &str) -> (StatusCode, Json<Value>) {
 }
 
 async fn generate(Json(payload): Json<Value>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let key = api_key().map_err(|_| err_json(401, "OPENROUTER_API_KEY not configured"))?;
-    let image = payload
-        .get("image")
-        .and_then(|i| i.as_str())
-        .ok_or(err_json(400, "missing image"))?
-        .to_string();
+    let token = hf_token().map_err(|_| err_json(401, "HF_TOKEN not configured"))?;
     let model = payload
         .get("model")
         .and_then(|m| m.as_str())
-        .unwrap_or("google/gemini-3.1-flash-image-preview")
+        .unwrap_or("Qwen/Qwen-Image-Edit")
         .to_string();
+    let image = payload
+        .get("image")
+        .and_then(|i| i.as_str())
+        .map(|s| s.to_string());
+    let t2i = is_t2i(&model);
+    if !t2i && image.is_none() {
+        return Err(err_json(400, "missing image"));
+    }
+    let image = image.unwrap_or_default();
 
     let client = reqwest::Client::new();
-    let chat_body = json!({
-        "model": model,
-        "modalities": ["image", "text"],
-        "messages": [{
-            "role": "user",
-            "content": [
-                {"type": "text", "text": PROMPT},
-                {"type": "image_url", "image_url": {"url": image}}
-            ]
-        }]
-    });
-
-    let result = match post_json(&client, OPENROUTER_URL, &key, chat_body).await {
-        Ok(data) => Ok(data),
-        Err(e) => {
-            let img_body = json!({"model": model, "prompt": PROMPT, "image": image});
-            match post_json(&client, OPENROUTER_IMAGES_URL, &key, img_body).await {
-                Ok(data) => Ok(data),
-                Err(_) => Err(e),
-            }
-        }
+    let primary_body = if t2i {
+        json!({"inputs": PROMPT})
+    } else {
+        json!({"inputs": strip_data_prefix(&image), "parameters": {"prompt": PROMPT}})
     };
 
-    match result {
-        Ok(data) => {
-            if let Some(img) = extract_image(&data) {
-                let uri = to_data_uri(&client, img).await;
-                if !uri.is_empty() {
-                    return Ok(Json(json!({"image": uri})));
-                }
-            }
-            let text = data
-                .pointer("/choices/0/message/content")
-                .and_then(|c| c.as_str())
-                .unwrap_or("");
-            Err(err_json(502, if text.len() > 500 { &text[..500] } else { text }))
+    let (status, res) = hf_call(&client, &format!("{HF_PRIMARY}{model}"), &token, &primary_body).await;
+
+    let (status, res) = if matches!(status, 400 | 404 | 422) {
+        let fal_body = if t2i {
+            json!({"prompt": PROMPT})
+        } else {
+            json!({"prompt": PROMPT, "image_url": image})
+        };
+        hf_call(&client, &format!("{HF_FALLBACK}{model}"), &token, &fal_body).await
+    } else {
+        (status, res)
+    };
+
+    match res {
+        Ok(uri) => Ok(Json(json!({"image": uri}))),
+        Err(e) => {
+            let code = if status == 0 { 502 } else { status };
+            Err(err_json(code, &truncate(&format!("HF error ({status}): {e}"), 400)))
         }
-        Err(e) => Err(err_json(502, &e)),
     }
 }

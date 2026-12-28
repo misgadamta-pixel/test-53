@@ -52,6 +52,18 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
 .modal button{padding:10px 20px;border:0;border-radius:10px;font-weight:700;cursor:pointer}
 .modal .dl{background:var(--acc);color:#fff}
 .modal .cl{background:#2a3646;color:var(--txt)}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tab{flex:1;padding:11px;background:var(--card);border:1px solid #1f2a38;border-radius:12px;color:var(--mut);font-weight:700;font-size:.85rem;cursor:pointer}
+.tab.on{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#fff;border-color:transparent}
+.up2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.drop2{border:2px dashed #2a3646;border-radius:12px;overflow:hidden;cursor:pointer;text-align:center}
+.drop2 .hint{padding:18px 8px;color:var(--mut);font-size:.74rem;line-height:1.4}
+.drop2 img{width:100%;aspect-ratio:1;object-fit:cover;display:none}
+.slider-row{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.slider-row label{margin:0}
+.slider-row span{color:var(--txt);font-size:.85rem;font-weight:700}
+input[type=range]{width:100%;margin-top:6px;accent-color:var(--acc)}
+.shResult img{width:100%;border-radius:12px;margin-top:12px}
 .footer{color:#3d4f66;font-size:.72rem;text-align:center;margin-top:18px}
 </style>
 </head>
@@ -64,6 +76,12 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
 
   <div class="error" id="errBox"></div>
 
+  <div class="tabs">
+    <button class="tab on" id="tab1">✨ AI Hairstyle Grid</button>
+    <button class="tab" id="tab2">💇 Stable-Hair Transfer</button>
+  </div>
+
+  <div id="panel1">
   <div class="card">
     <span class="badge" id="modeBadge"></span>
     <div class="drop" id="drop">
@@ -88,6 +106,9 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
       <label id="lblKey">Hugging Face Token (hf_...)</label>
       <input type="password" id="hfkey" placeholder="hf_...">
       <p class="note" id="hfNote"></p>
+      <label id="lblShUrl">Stable-Hair Colab Connector URL</label>
+      <input type="url" id="shurl" placeholder="https://xxxx.gradio.live">
+      <button class="btn ghost" id="testConn" style="margin-top:8px">🔌 Test Connection</button>
       <button class="btn ghost" id="saveCfg" style="margin-top:10px">Save Settings</button>
     </details>
   </div>
@@ -98,6 +119,33 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
   </div>
 
   <div class="results" id="grid" style="display:none"></div>
+  </div>
+
+  <div id="panel2" style="display:none">
+    <div class="card">
+      <span class="badge" id="shMode"></span>
+      <div class="up2">
+        <div class="drop2" id="srcDrop"><div class="hint" id="srcHint">📷 Your Face Photo (Source)</div><img id="srcPrev" alt=""></div>
+        <div class="drop2" id="refDrop"><div class="hint" id="refHint">🎯 Target Hairstyle Photo (Reference)</div><img id="refPrev" alt=""></div>
+      </div>
+      <input type="file" id="srcFile" accept="image/*" hidden>
+      <input type="file" id="refFile" accept="image/*" hidden>
+      <div class="slider-row"><label id="lblGs">Guidance Scale</label><span id="gsVal">1.5</span></div>
+      <input type="range" id="gs" min="1" max="3" step="0.1" value="1.5">
+      <div class="slider-row"><label id="lblSteps">Inference Steps</label><span id="stepsVal">30</span></div>
+      <input type="range" id="steps" min="15" max="50" step="1" value="30">
+      <button class="btn" id="shGo">💇 Transfer Hairstyle</button>
+    </div>
+    <div class="status" id="shStatus">
+      <div class="spinner"></div>
+      <div class="msg" id="shStatusMsg"></div>
+    </div>
+    <div class="shResult" id="shResult" style="display:none">
+      <img id="shImg" alt="">
+      <button class="btn ghost" id="shSave" style="margin-top:12px">⬇ Save / Share</button>
+    </div>
+  </div>
+
   <div class="footer">Test 53 · AI Hair Stylist · Powered by Hugging Face Inference Providers</div>
 </div>
 
@@ -136,7 +184,19 @@ const I18N = {
     cors: "Direct Mode was blocked by CORS. Start the local Termux server (cd ~/test-53 && cargo run) and use Server Mode.",
     close: "Close", download: "⬇ Save / Share",
     styles: ["Stitch Cornrows + Taper Fade","Mid Skin Fade + Full Beard","Bald + Crisp Beard Line Up","High Skin Fade Buzz Cut","Mid Fade Buzz Cut","Burst Fade + Natural Curls"],
-    cfgSaved: "Settings saved."
+    cfgSaved: "Settings saved.",
+    tab1: "✨ AI Hairstyle Grid", tab2: "💇 Stable-Hair Transfer",
+    lblShUrl: "Stable-Hair Colab Connector URL",
+    testConn: "🔌 Test Connection",
+    connOk: "Connected! Active endpoint: {ep}",
+    connFail: "Connection failed — check the URL and make sure the Colab/Space is running.",
+    srcHint: "📷 Your Face Photo (Source)", refHint: "🎯 Target Hairstyle Photo (Reference)",
+    lblGs: "Guidance Scale", lblSteps: "Inference Steps",
+    shGo: "💇 Transfer Hairstyle", shSpin: "Transferring hairstyle... ~30-90s",
+    shNeedImgs: "Please select both your face photo and the target hairstyle photo.",
+    shNoUrl: "Stable-Hair connector URL is missing in Settings.",
+    shExp: "The Colab/Space appears offline or expired. Restart it and update the URL in Settings.",
+    shServer: "via Rust Server", shDirect: "direct from browser"
   },
   am: {
     title: "ቴስት 53 · AI የፀጉር ስታይሊስት", drop: "📷 ፎቶ ለማስገባት ወይም ለመውሰድ ይንኩ",
@@ -159,7 +219,19 @@ const I18N = {
     cors: "ቀጥታ ሁነታ በCORS ታግዷል። የከባቢውን የTermux ሰርቨር (cd ~/test-53 && cargo run) ያስጀምሩ እና የሰርቨር ሁነታን ይጠቀሙ።",
     close: "ዝጋ", download: "⬇ አስቀምጥ / አጋራ",
     styles: ["ስቲች ኮርንሮውስ + ታፐር ፌድ","ሚድ ስኪን ፌድ + ሙሉ ጎመን","ባልድ + ጠርዝ ያለው ጎመን","ሃይ ስኪን ፌድ ባዝ ከት","ሚድ ፌድ ባዝ ከት","በርስት ፌድ + ኩርሎች"],
-    cfgSaved: "ቅንብሮች ተቀምጠዋል።"
+    cfgSaved: "ቅንብሮች ተቀምጠዋል።",
+    tab1: "✨ AI የፀጉር ግሪድ", tab2: "💇 Stable-Hair ማስተላለፍ",
+    lblShUrl: "Stable-Hair Colab አገናኝ URL",
+    testConn: "🔌 ግንኙነት አረጋግጥ",
+    connOk: "ተገናኝቷል! ገቢር መዳረሻ: {ep}",
+    connFail: "ግንኙነት አልተሳካም — URL ያረጋግጡ፤ Colab/Space እየሰራ መሆኑን ያረጋግጡ።",
+    srcHint: "📷 የእርስዎ የፊት ፎቶ (ምንጭ)", refHint: "🎯 የተፈለገ የፀጉር ስታይል ፎቶ (ማጣቀሻ)",
+    lblGs: "መመሪያ መጠን", lblSteps: "የማሰላሰል ደረጃዎች",
+    shGo: "💇 የፀጉር ስታይል አስተላልፍ", shSpin: "የፀጉር ስታይል በማስተላለፍ ላይ... ~30-90ሰ",
+    shNeedImgs: "እባክዎ የእርስዎን የፊት ፎቶ እና የተፈለገውን የፀጉር ስታይል ፎቶ ይምረጡ።",
+    shNoUrl: "የStable-Hair አገናኝ URL በቅንብሮች ውስጥ ጎድሏል።",
+    shExp: "Colab/Space ከመስመር ውጭ ወይም ጊዜው አልፎት ይመስላል። እንደገና ያስጀምሩት እና URLን ያዘምኑ።",
+    shServer: "በRust ሰርቨር በኩል", shDirect: "በአሳሽ በቀጥታ"
   }
 };
 
@@ -183,6 +255,16 @@ function applyLang() {
   $('lblKey').textContent = t('okey');
   $('hfNote').textContent = t('hfNote');
   $('saveCfg').textContent = t('saveCfg');
+  $('tab1').textContent = t('tab1');
+  $('tab2').textContent = t('tab2');
+  $('lblShUrl').textContent = t('lblShUrl');
+  $('testConn').textContent = t('testConn');
+  $('srcHint').textContent = t('srcHint');
+  $('refHint').textContent = t('refHint');
+  $('lblGs').textContent = t('lblGs');
+  $('lblSteps').textContent = t('lblSteps');
+  $('shGo').textContent = t('shGo');
+  $('shSave').textContent = t('download');
   $('mClose').textContent = t('close');
   $('mSave').textContent = t('download');
   updateBadge();
@@ -193,6 +275,9 @@ function updateBadge() {
   const b = $('modeBadge');
   b.textContent = t(mode === 'server' ? 'server' : 'direct');
   b.className = 'badge ' + mode;
+  const sb = $('shMode');
+  sb.textContent = t(mode === 'server' ? 'shServer' : 'shDirect');
+  sb.className = 'badge ' + mode;
 }
 
 function showErr(msg) { const e = $('errBox'); e.textContent = msg; e.style.display = 'block'; }
@@ -206,6 +291,7 @@ $('hfkey').value = localStorage.getItem('t53hftoken') || '';
 $('saveCfg').onclick = () => {
   localStorage.setItem('t53burl', $('burl').value.trim());
   localStorage.setItem('t53hftoken', $('hfkey').value.trim());
+  localStorage.setItem('t53shurl', $('shurl').value.trim());
   alert(t('cfgSaved'));
   detectMode();
 };
@@ -296,6 +382,7 @@ function errFor(status, defKey) {
   if (status === 403) return t('e403');
   if (status === 429) return t('e429');
   if (status === 503) return t('e503');
+  if (status === 410) return t('shExp');
   return t(defKey);
 }
 
@@ -423,6 +510,182 @@ function openModal(i) {
 }
 $('mClose').onclick = () => $('modal').style.display = 'none';
 $('mSave').onclick = () => saveImage(tiles[modalIdx], 'test53-style-' + (modalIdx + 1));
+
+function switchTab(n) {
+  $('tab1').classList.toggle('on', n === 1);
+  $('tab2').classList.toggle('on', n === 2);
+  $('panel1').style.display = n === 1 ? 'block' : 'none';
+  $('panel2').style.display = n === 2 ? 'block' : 'none';
+}
+$('tab1').onclick = () => switchTab(1);
+$('tab2').onclick = () => switchTab(2);
+
+$('shurl').value = localStorage.getItem('t53shurl') || '';
+$('gs').oninput = () => $('gsVal').textContent = $('gs').value;
+$('steps').oninput = () => $('stepsVal').textContent = $('steps').value;
+
+let srcData = null, refData = null, shResultData = null;
+
+function compressImage(file, max, quality, cb) {
+  const rd = new FileReader();
+  rd.onload = ev => {
+    const img = new Image();
+    img.onload = () => {
+      const sc = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * sc);
+      c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      cb(c.toDataURL('image/jpeg', quality));
+    };
+    img.src = ev.target.result;
+  };
+  rd.readAsDataURL(file);
+}
+
+function hookDrop2(dropId, fileId, prevId, hintId, setter) {
+  $(dropId).onclick = () => $(fileId).click();
+  $(fileId).onchange = e => {
+    const f = e.target.files[0];
+    if (f) compressImage(f, 512, 0.9, d => {
+      setter(d);
+      $(prevId).src = d;
+      $(prevId).style.display = 'block';
+      $(hintId).style.display = 'none';
+    });
+    e.target.value = '';
+  };
+}
+hookDrop2('srcDrop', 'srcFile', 'srcPrev', 'srcHint', d => srcData = d);
+hookDrop2('refDrop', 'refFile', 'refPrev', 'refHint', d => refData = d);
+
+$('testConn').onclick = async () => {
+  const base = $('shurl').value.trim().replace(/\/+$/, '');
+  if (!base) return alert(t('shNoUrl'));
+  for (const cand of [base, base + '/gradio_api']) {
+    try {
+      const ctl = new AbortController();
+      const tm = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(cand + '/info', { signal: ctl.signal });
+      clearTimeout(tm);
+      if (r.ok) {
+        const j = await r.json().catch(() => ({}));
+        const eps = Object.keys(j.named_endpoints || {});
+        return alert(t('connOk').replace('{ep}', eps[0] || '/predict'));
+      }
+    } catch (_) {}
+  }
+  alert(t('connFail'));
+};
+
+async function shDirect(base, gs, steps, signal) {
+  async function upload(dataUrl, name) {
+    const blob = await (await fetch(dataUrl)).blob();
+    const fd = new FormData();
+    fd.append('files', blob, name);
+    let r = await fetch(base + '/upload', { method: 'POST', body: fd, signal });
+    if (!r.ok) r = await fetch(base + '/gradio_api/upload', { method: 'POST', body: fd, signal });
+    if (!r.ok) throw { status: 410 };
+    const paths = await r.json();
+    const p = typeof paths[0] === 'string' ? paths[0] : paths[0].path;
+    return { path: p, meta: { _type: 'gradio.FileData' } };
+  }
+  const srcObj = await upload(srcData, 'source.jpg');
+  const refObj = await upload(refData, 'reference.jpg');
+  let info = null, apiBase = base;
+  try {
+    const r = await fetch(base + '/info', { signal });
+    if (r.ok) info = await r.json();
+  } catch (_) {}
+  if (!info) {
+    const r = await fetch(base + '/gradio_api/info', { signal });
+    if (!r.ok) throw { status: 410 };
+    info = await r.json();
+    apiBase = base + '/gradio_api';
+  }
+  const ep = Object.keys((info && info.named_endpoints) || {})[0] || '/predict';
+  const callBody = JSON.stringify({ data: [srcObj, refObj, gs, steps] });
+  const r = await fetch(apiBase + '/call' + ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: callBody, signal });
+  if (!r.ok) throw { status: r.status };
+  const ev = await r.json();
+  if (!ev.event_id) throw { message: 'noImage' };
+  const sr = await fetch(apiBase + '/call' + ep + '/' + ev.event_id, { headers: { Accept: 'text/event-stream' }, signal });
+  if (!sr.ok) throw { status: sr.status };
+  const txt = await sr.text();
+  let out = null, curEv = '';
+  for (const line of txt.split('\n')) {
+    const l = line.trim();
+    if (l.startsWith('event:')) curEv = l.slice(6).trim();
+    else if (l.startsWith('data:')) {
+      const d = l.slice(5).trim();
+      if (curEv === 'complete') {
+        try {
+          const arr = JSON.parse(d);
+          const it = Array.isArray(arr) ? arr[0] : arr;
+          out = typeof it === 'string' ? it : (it.url || it.path || null);
+        } catch (_) {}
+      } else if (curEv === 'error') throw { status: 502 };
+    }
+  }
+  if (!out) throw { message: 'noImage' };
+  let url = out;
+  if (!url.startsWith('http')) url = url.startsWith('/file=') ? apiBase + url : apiBase + '/file=' + url;
+  const conv = await toDataUri(url);
+  if (!conv) throw { message: 'cors' };
+  return conv;
+}
+
+async function shGenerate() {
+  hideErr();
+  const base = $('shurl').value.trim().replace(/\/+$/, '');
+  if (!base) return showErr(t('shNoUrl'));
+  if (!srcData || !refData) return showErr(t('shNeedImgs'));
+  const gs = parseFloat($('gs').value);
+  const steps = parseInt($('steps').value, 10);
+
+  $('shGo').disabled = true;
+  $('shStatus').style.display = 'block';
+  $('shStatusMsg').textContent = t('shSpin');
+  $('shResult').style.display = 'none';
+  shResultData = null;
+
+  const ctl = new AbortController();
+  const tm = setTimeout(() => ctl.abort(), 120000);
+  try {
+    if (!navigator.onLine) throw { message: 'offline' };
+    let uri;
+    if (mode === 'server') {
+      const r = await fetch($('burl').value.trim().replace(/\/+$/, '') + '/api/stable-hair-connect', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ colab_url: base, source_image: srcData, reference_image: refData, guidance_scale: gs, steps }),
+        signal: ctl.signal
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw { status: r.status, message: (j.error && j.error.message) || '' };
+      if (!j.image) throw { message: 'noImage' };
+      uri = j.image;
+    } else {
+      uri = await shDirect(base, gs, steps, ctl.signal);
+    }
+    shResultData = uri;
+    $('shImg').src = uri;
+    $('shResult').style.display = 'block';
+  } catch (e) {
+    if (e.name === 'AbortError') showErr(t('timeout'));
+    else if (e.message === 'offline' || !navigator.onLine) showErr(t('offline'));
+    else if (e.message === 'noImage') showErr(t('noImage'));
+    else if (e.message === 'cors') showErr(t('cors'));
+    else if (e.status === 410 || e.status === 404) showErr(t('shExp'));
+    else if (e.status) showErr(errFor(e.status, 'generic'));
+    else showErr(t('generic'));
+  } finally {
+    clearTimeout(tm);
+    $('shStatus').style.display = 'none';
+    $('shGo').disabled = false;
+  }
+}
+$('shGo').onclick = shGenerate;
+$('shSave').onclick = () => { if (shResultData) saveImage(shResultData, 'test53-stablehair'); };
 
 async function saveImage(dataUrl, name) {
   const P = (window.Capacitor && window.Capacitor.Plugins) || {};

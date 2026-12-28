@@ -21,6 +21,7 @@ async fn main() {
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/generate", post(generate))
+        .route("/api/stable-hair-connect", post(stable_hair_connect))
         .fallback_service(ServeDir::new("public"))
         .layer(CorsLayer::permissive())
         .layer(DefaultBodyLimit::max(25 * 1024 * 1024));
@@ -232,4 +233,224 @@ async fn generate(Json(payload): Json<Value>) -> Result<Json<Value>, (StatusCode
             Err(err_json(code, &truncate(&format!("HF error ({status}): {e}"), 400)))
         }
     }
+}
+
+async fn get_json(client: &reqwest::Client, url: &str) -> Result<(u16, Value), String> {
+    let resp = client
+        .get(url)
+        .timeout(Duration::from_secs(30))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let txt = resp.text().await.map_err(|e| e.to_string())?;
+    let v = serde_json::from_str(&txt).unwrap_or(Value::Null);
+    Ok((status, v))
+}
+
+async fn post_json_raw(
+    client: &reqwest::Client,
+    url: &str,
+    body: &Value,
+) -> Result<(u16, Value), String> {
+    let resp = client
+        .post(url)
+        .timeout(Duration::from_secs(30))
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    let txt = resp.text().await.map_err(|e| e.to_string())?;
+    let v = serde_json::from_str(&txt).unwrap_or(Value::Null);
+    Ok((status, v))
+}
+
+async fn upload_gradio_file(
+    client: &reqwest::Client,
+    api_base: &str,
+    name: &str,
+    b64: &str,
+) -> Result<String, String> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| e.to_string())?;
+    let part = reqwest::multipart::Part::bytes(bytes)
+        .file_name(name.to_string())
+        .mime_str("image/jpeg")
+        .map_err(|e| e.to_string())?;
+    let form = reqwest::multipart::Form::new().part("files", part);
+    let resp = client
+        .post(format!("{api_base}/upload"))
+        .timeout(Duration::from_secs(60))
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("upload status {}", resp.status().as_u16()));
+    }
+    let v: Value = resp.json().await.map_err(|e| e.to_string())?;
+    let arr = v.as_array().ok_or("upload response not an array")?;
+    let first = arr.first().ok_or("empty upload response")?;
+    first
+        .as_str()
+        .map(|s| s.to_string())
+        .or_else(|| {
+            first
+                .get("path")
+                .and_then(|p| p.as_str())
+                .map(|s| s.to_string())
+        })
+        .ok_or_else(|| "no path in upload response".to_string())
+}
+
+fn sse_output(txt: &str) -> Option<String> {
+    let mut ev = String::new();
+    for line in txt.lines() {
+        let line = line.trim();
+        if let Some(e) = line.strip_prefix("event:") {
+            ev = e.trim().to_string();
+        } else if let Some(d) = line.strip_prefix("data:") {
+            if ev == "complete" {
+                let v: Value = serde_json::from_str(d.trim()).ok()?;
+                let item = v.as_array().and_then(|a| a.first()).unwrap_or(&v);
+                if let Some(s) = item.as_str() {
+                    return Some(s.to_string());
+                }
+                if let Some(u) = item.get("url").and_then(|x| x.as_str()) {
+                    return Some(u.to_string());
+                }
+                if let Some(p) = item.get("path").and_then(|x| x.as_str()) {
+                    return Some(p.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+async fn stable_hair_connect(
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let base = payload
+        .get("colab_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    if base.is_empty() {
+        return Err(err_json(400, "missing colab_url"));
+    }
+    let src_b64 = payload
+        .get("source_image")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| err_json(400, "missing source_image"))?
+        .to_string();
+    let ref_b64 = payload
+        .get("reference_image")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| err_json(400, "missing reference_image"))?
+        .to_string();
+    let gs = payload
+        .get("guidance_scale")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(1.5);
+    let steps = payload
+        .get("steps")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(30.0);
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(150))
+        .build()
+        .map_err(|e| err_json(502, &e.to_string()))?;
+
+    let mut api_base = base.clone();
+    let mut endpoint = "/predict".to_string();
+    let mut found = false;
+    for cand in [base.clone(), format!("{base}/gradio_api")] {
+        if let Ok((st, info)) = get_json(&client, &format!("{cand}/info")).await {
+            if st == 200 {
+                if let Some(ne) = info.get("named_endpoints").and_then(|v| v.as_object()) {
+                    if let Some((k, _)) = ne.iter().next() {
+                        endpoint = k.clone();
+                    }
+                }
+                api_base = cand;
+                found = true;
+                break;
+            }
+        }
+    }
+    if !found {
+        return Err(err_json(410, "stable-hair instance unreachable or expired"));
+    }
+
+    let src_path = upload_gradio_file(&client, &api_base, "source.jpg", strip_data_prefix(&src_b64))
+        .await
+        .map_err(|e| err_json(410, &format!("source upload failed: {e}")))?;
+    let ref_path = upload_gradio_file(&client, &api_base, "reference.jpg", strip_data_prefix(&ref_b64))
+        .await
+        .map_err(|e| err_json(410, &format!("reference upload failed: {e}")))?;
+
+    let call_body = json!({
+        "data": [
+            {"path": src_path, "meta": {"_type": "gradio.FileData"}},
+            {"path": ref_path, "meta": {"_type": "gradio.FileData"}},
+            gs,
+            steps
+        ]
+    });
+    let (st, v) = post_json_raw(&client, &format!("{api_base}/call{endpoint}"), &call_body)
+        .await
+        .map_err(|e| err_json(504, &format!("call failed: {e}")))?;
+    if st != 200 {
+        return Err(err_json(502, &format!("call status {st}")));
+    }
+    let event_id = v
+        .get("event_id")
+        .and_then(|x| x.as_str())
+        .ok_or_else(|| err_json(502, "no event_id from gradio"))?
+        .to_string();
+
+    let sse_url = format!("{api_base}/call{endpoint}/{event_id}");
+    let resp = client
+        .get(&sse_url)
+        .header("accept", "text/event-stream")
+        .send()
+        .await
+        .map_err(|e| err_json(504, &e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err(err_json(502, &format!("sse status {}", resp.status().as_u16())));
+    }
+    let txt = resp
+        .text()
+        .await
+        .map_err(|e| err_json(504, &e.to_string()))?;
+    let out = sse_output(&txt).ok_or_else(|| err_json(502, "no output from stable-hair"))?;
+
+    let img_url = if out.starts_with("http") {
+        out
+    } else if out.starts_with("/file=") {
+        format!("{api_base}{out}")
+    } else if out.starts_with('/') {
+        format!("{api_base}/file={out}")
+    } else {
+        format!("{api_base}/file=/{out}")
+    };
+
+    let bresp = client
+        .get(&img_url)
+        .timeout(Duration::from_secs(90))
+        .send()
+        .await
+        .map_err(|e| err_json(410, &e.to_string()))?;
+    if !bresp.status().is_success() {
+        return Err(err_json(410, &format!("output fetch status {}", bresp.status().as_u16())));
+    }
+    let bytes = bresp.bytes().await.map_err(|e| err_json(502, &e.to_string()))?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(Json(json!({"image": format!("data:image/jpeg;base64,{b64}")})))
 }

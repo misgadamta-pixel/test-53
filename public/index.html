@@ -39,6 +39,10 @@ summary{cursor:pointer;color:var(--mut);font-size:.85rem;font-weight:600;padding
 .badge{display:inline-block;font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:20px;margin-bottom:10px}
 .badge.server{background:rgba(61,220,151,.12);color:var(--ok)}
 .badge.direct{background:rgba(79,140,255,.12);color:var(--acc)}
+.shBanner{border-radius:12px;padding:10px 13px;font-size:.78rem;font-weight:600;line-height:1.45;margin-bottom:12px;display:none}
+.shBanner.on{background:rgba(61,220,151,.12);border:1px solid rgba(61,220,151,.4);color:var(--ok)}
+.shBanner.off{background:rgba(255,107,107,.08);border:1px solid rgba(255,107,107,.3);color:var(--err)}
+.shBanner.idle{background:rgba(143,163,184,.08);border:1px solid #2a3646;color:var(--mut)}
 .results{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:8px}
 .tile{background:var(--card2);border:1px solid #24324a;border-radius:14px;overflow:hidden;cursor:pointer;transition:transform .15s}
 .tile:active{transform:scale(.97)}
@@ -122,6 +126,7 @@ input[type=range]{width:100%;margin-top:6px;accent-color:var(--acc)}
   </div>
 
   <div id="panel2" style="display:none">
+    <div class="shBanner" id="shBanner"></div>
     <div class="card">
       <span class="badge" id="shMode"></span>
       <div class="up2">
@@ -196,7 +201,12 @@ const I18N = {
     shNeedImgs: "Please select both your face photo and the target hairstyle photo.",
     shNoUrl: "Stable-Hair connector URL is missing in Settings.",
     shExp: "The Colab/Space appears offline or expired. Restart it and update the URL in Settings.",
-    shServer: "via Rust Server", shDirect: "direct from browser"
+    shServer: "via Rust Server", shDirect: "direct from browser",
+    shBadUrl: "Invalid Stable-Hair URL. Paste the complete link including the random id, e.g. https://<id>.gradio.live or https://<user>-<space>.hf.space",
+    shOfflineBanner: "Not connected. Start your Colab/Space, paste its full URL in Settings, then press Test Connection.",
+    shConnectedBanner: "Connected to Stable-Hair ({ep})",
+    shExpiredBanner: "Colab/Space appears offline or expired — restart it and update the URL in Settings.",
+    shTesting: "Testing connection..."
   },
   am: {
     title: "ቴስት 53 · AI የፀጉር ስታይሊስት", drop: "📷 ፎቶ ለማስገባት ወይም ለመውሰድ ይንኩ",
@@ -231,7 +241,12 @@ const I18N = {
     shNeedImgs: "እባክዎ የእርስዎን የፊት ፎቶ እና የተፈለገውን የፀጉር ስታይል ፎቶ ይምረጡ።",
     shNoUrl: "የStable-Hair አገናኝ URL በቅንብሮች ውስጥ ጎድሏል።",
     shExp: "Colab/Space ከመስመር ውጭ ወይም ጊዜው አልፎት ይመስላል። እንደገና ያስጀምሩት እና URLን ያዘምኑ።",
-    shServer: "በRust ሰርቨር በኩል", shDirect: "በአሳሽ በቀጥታ"
+    shServer: "በRust ሰርቨር በኩል", shDirect: "በአሳሽ በቀጥታ",
+    shBadUrl: "የStable-Hair URL ልክ አይደለም። የዘፈቃዊ መለያ ያለውን ሙሉ አገናኝ ይለጥፉ፣ ለምሳሌ https://<id>.gradio.live ወይም https://<user>-<space>.hf.space",
+    shOfflineBanner: "አልተገናኘም። Colab/Spaceዎን ያስጀምሩ፤ ሙሉ URLን በቅንብሮች ውስጥ ይለጥፉ እና Test Connection ይንኩ።",
+    shConnectedBanner: "ከStable-Hair ጋር ተገናኝቷል ({ep})",
+    shExpiredBanner: "Colab/Space ከመስመር ውጭ ወይም ጊዜው አልፎት ይመስላል — እንደገና ያስጀምሩት እና URLን ያዘምኑ።",
+    shTesting: "ግንኙነት በመፈተሽ ላይ..."
   }
 };
 
@@ -559,9 +574,27 @@ function hookDrop2(dropId, fileId, prevId, hintId, setter) {
 hookDrop2('srcDrop', 'srcFile', 'srcPrev', 'srcHint', d => srcData = d);
 hookDrop2('refDrop', 'refFile', 'refPrev', 'refHint', d => refData = d);
 
-$('testConn').onclick = async () => {
-  const base = $('shurl').value.trim().replace(/\/+$/, '');
-  if (!base) return alert(t('shNoUrl'));
+function shBase() { return $('shurl').value.trim().replace(/\/+$/, ''); }
+
+function shUrlErr(u) {
+  let url;
+  try { url = new URL(u); } catch (_) { return 'invalid'; }
+  if (!/^https?:$/.test(url.protocol)) return 'invalid';
+  const h = url.hostname.toLowerCase();
+  if (!h || h === 'gradio.live' || h === 'www.gradio.live') return 'placeholder';
+  if (h.endsWith('.gradio.live') && h.split('.').length < 3) return 'placeholder';
+  if (h.includes('xxxx') || h.includes('<')) return 'placeholder';
+  return null;
+}
+
+function setShBanner(cls, msg) {
+  const b = $('shBanner');
+  b.className = 'shBanner ' + cls;
+  b.textContent = msg;
+  b.style.display = 'block';
+}
+
+async function shCheck(base) {
   for (const cand of [base, base + '/gradio_api']) {
     try {
       const ctl = new AbortController();
@@ -570,13 +603,39 @@ $('testConn').onclick = async () => {
       clearTimeout(tm);
       if (r.ok) {
         const j = await r.json().catch(() => ({}));
-        const eps = Object.keys(j.named_endpoints || {});
-        return alert(t('connOk').replace('{ep}', eps[0] || '/predict'));
+        return Object.keys(j.named_endpoints || {})[0] || '/predict';
       }
     } catch (_) {}
   }
-  alert(t('connFail'));
+  return null;
+}
+
+$('testConn').onclick = async () => {
+  const base = shBase();
+  if (!base) { setShBanner('off', t('shOfflineBanner')); return alert(t('shNoUrl')); }
+  if (shUrlErr(base)) { setShBanner('off', t('shBadUrl')); return alert(t('shBadUrl')); }
+  localStorage.setItem('t53shurl', base);
+  setShBanner('idle', t('shTesting'));
+  const ep = await shCheck(base);
+  if (ep) {
+    setShBanner('on', t('shConnectedBanner').replace('{ep}', ep));
+    alert(t('connOk').replace('{ep}', ep));
+  } else {
+    setShBanner('off', t('shExpiredBanner'));
+    alert(t('connFail'));
+  }
 };
+
+$('shurl').onchange = () => { localStorage.setItem('t53shurl', shBase()); };
+
+async function shAutoCheck() {
+  const base = shBase();
+  if (!base) { setShBanner('off', t('shOfflineBanner')); return; }
+  if (shUrlErr(base)) { setShBanner('off', t('shBadUrl')); return; }
+  const ep = await shCheck(base);
+  if (ep) setShBanner('on', t('shConnectedBanner').replace('{ep}', ep));
+  else setShBanner('off', t('shExpiredBanner'));
+}
 
 async function shDirect(base, gs, steps, signal) {
   async function upload(dataUrl, name) {
@@ -637,8 +696,9 @@ async function shDirect(base, gs, steps, signal) {
 
 async function shGenerate() {
   hideErr();
-  const base = $('shurl').value.trim().replace(/\/+$/, '');
-  if (!base) return showErr(t('shNoUrl'));
+  const base = shBase();
+  if (!base) { setShBanner('off', t('shOfflineBanner')); return showErr(t('shNoUrl')); }
+  if (shUrlErr(base)) { setShBanner('off', t('shBadUrl')); return showErr(t('shBadUrl')); }
   if (!srcData || !refData) return showErr(t('shNeedImgs'));
   const gs = parseFloat($('gs').value);
   const steps = parseInt($('steps').value, 10);
@@ -671,6 +731,7 @@ async function shGenerate() {
     $('shImg').src = uri;
     $('shResult').style.display = 'block';
   } catch (e) {
+    setShBanner('off', t('shExpiredBanner'));
     if (e.name === 'AbortError') showErr(t('timeout'));
     else if (e.message === 'offline' || !navigator.onLine) showErr(t('offline'));
     else if (e.message === 'noImage') showErr(t('noImage'));
@@ -711,6 +772,7 @@ async function saveImage(dataUrl, name) {
 
 applyLang();
 detectMode();
+shAutoCheck();
 </script>
 </body>
 </html>
